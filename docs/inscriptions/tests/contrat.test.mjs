@@ -4,7 +4,8 @@ import { readFile } from "node:fs/promises";
 import {
   campagne, validerTarifs, renouvellement, messageValide, réponseValide, GRATUIT, UUID
 } from "../assets/js/contrat.js";
-import { cadrage } from "../assets/js/pieces.js";
+import { chaîne, COURRIEL } from "../assets/js/contrat.js";
+import { cadrage, résolution, vérifierSignature } from "../assets/js/pieces.js";
 import { préparer, référence, canonique, codeAdministratif, ticketPlausible } from "../assets/js/demande.js";
 
 const lire = async nom => JSON.parse(await readFile(new URL("../data/" + nom, import.meta.url), "utf8"));
@@ -204,4 +205,53 @@ test("préremplissage incomplet, ambigu ou confidentiel refusé", () => {
     delete champs[k];
     assert.throws(() => renouvellement(champs));
   }
+});
+
+test("A2 — résolution proportionnelle sur téléphone, tablette et écran haute densité", () => {
+  for (const [w, h, d] of [[320, 150, 3], [520, 200, 2], [520, 200, 8], [3000, 3000, 3]]) {
+    const { largeur, hauteur, ratio } = résolution(w, h, d);
+    assert.ok(largeur <= 4096 && hauteur <= 4096 && largeur * hauteur <= 8000000);
+    assert.ok(Math.abs(largeur - w * ratio) < 1 && Math.abs(hauteur - h * ratio) < 1);
+    if (d <= 3 && w <= 520) assert.equal(ratio, d);
+  }
+});
+
+// Structure d'essai pour les bornes du lecteur PNG. Les vrais pixels sont testés dans Chrome.
+function structure(w, h, n = 80) {
+  const b = Buffer.alloc(n);
+  Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").copy(b);
+  b.writeUInt32BE(w, 16);
+  b.writeUInt32BE(h, 20);
+  b.writeUInt32BE(n - 57, 33);
+  b.write("IDAT", 37);
+  b.write("IEND", n - 8);
+  return "data:image/png;base64," + b.toString("base64");
+}
+
+test("A2 — dimensions exactes, 8 millions de pixels et 512 Kio après décodage", () => {
+  for (const [w, h] of [[4096, 1], [1, 4096], [4000, 2000]]) {
+    assert.equal(vérifierSignature(structure(w, h, 524288), w, h).mime, "image/png");
+  }
+  for (const [w, h] of [[4097, 1], [1, 4097], [4000, 2001], [0, 1]]) {
+    assert.throws(() => vérifierSignature(structure(w, h), w, h));
+  }
+  assert.throws(() => vérifierSignature(structure(1, 1, 524289), 1, 1));
+});
+
+test("A2 — format, dimensions déclarées et structure incohérents", () => {
+  const png = structure(2, 1);
+  for (const url of [png, png.replace("png", "jpeg"), "data:,", structure(1, 1).slice(0, -4),
+    "data:image/png;base64," + btoa("x".repeat(90))]) {
+    assert.throws(() => vérifierSignature(url, 1, 1));
+  }
+});
+
+test("A3 — unités UTF-16, contrôles et substituts isolés", () => {
+  assert.ok(chaîne("🚲".repeat(256)));
+  assert.ok(chaîne("é e\u0301 ’ + & %"));
+  for (const texte of ["🚲".repeat(256) + "a", "\ud800", "\udfff", "a\u0000", "b\u0085", "a\tb", "   "]) {
+    assert.ok(!chaîne(texte));
+  }
+  assert.ok(!COURRIEL.test("test@local"));
+  assert.ok(COURRIEL.test("test+dev@example.invalid"));
 });

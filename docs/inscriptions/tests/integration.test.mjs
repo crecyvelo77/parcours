@@ -198,7 +198,7 @@ async function banc(t, options = {}) {
   return { sim, page, délivrer, transmettre, vérifier, essais, fuite, journalSain, mode: v => { mode = v; } };
 }
 
-async function préparer(page, type = "premiere", pièces = false) {
+async function préparer(page, type = "premiere", pièces = false, valide = true) {
   const champs = { adresse: "Rue fictive & test + 5 %", cp: "00000", ville: "Crécy",
     telephone: "0000000000", email: "fictif+test@example.invalid" };
   if (type !== "lié") {
@@ -224,7 +224,7 @@ async function préparer(page, type = "premiere", pièces = false) {
   assert.ok(!await page.isChecked("#sante_ack"));
   await page.check("#sante_ack");
   await page.click("#submitBtn");
-  await page.waitForSelector("#ticket");
+  if (valide) await page.waitForSelector("#ticket");
 }
 
 function inscription(b, mails = 2) {
@@ -430,41 +430,77 @@ test("preuve LFS modifiée entre consultation et inscription, gratuité refusée
   assert.equal(preuve.sim.effects.length, avant);
 });
 
-// Constats de recette 10E. Si le comportement évolue, réviser ces observations.
-test("limite observée — deux demandes indépendantes pour la même licence", async t => {
+// Non-régression des trois anomalies de la recette 10E.
+test("A1 — deux demandes indépendantes pour la même licence", async t => {
   const a = await banc(t);
   await préparer(a.page, "renouvellement");
   const premier = await a.transmettre("register");
   await a.vérifier("REGISTERED", /enregistré/);
+  const avant = [...a.sim.effects];
   const b = await banc(t, { sim: a.sim });
   await préparer(b.page, "renouvellement");
   const second = await b.transmettre("register");
-  await b.vérifier("REGISTERED", /enregistré/);
+  await b.vérifier("REVIEW_REQUIRED", /incertain/);
   assert.notEqual(premier.corps.requestId, second.corps.requestId);
-  assert.equal(a.sim.props.DEV_ADHESION_COUNTER_2027, "2");
-  fixtures.onlyTestMail(a.sim, 4);
+  assert.ok(!second.html.includes(premier.corps.requestId) && !second.html.includes("CV77-2027-"));
+  assert.ok(await b.page.isHidden("#confirmation") && await b.page.isHidden("#retry"));
+  assert.deepEqual(a.sim.effects, avant);
+  assert.equal(a.sim.pdf.length, 1);
+  inscription(a, 2);
 });
 
-test("limite observée — signature haute densité au-delà du plafond serveur", async t => {
-  const b = await banc(t, { ratio: 8, inerte: true, court: true });
+test("A2 — signature haute densité acceptée par le backend", async t => {
+  const b = await banc(t, { ratio: 8 });
   await préparer(b.page, "premiere", true);
   const { corps } = await b.transmettre("register");
-  const image = corps.bulletin.signature.dataUrl;
-  assert.ok(Buffer.from(image.split(",")[1], "base64").readUInt32BE(16) > 4096);
-  assert.equal(b.sim.reads.length, 0);
-  assert.equal(b.sim.effects.length, 0);
-  assert.match(await b.page.textContent("#status"), /peut-être/);
+  await b.vérifier("REGISTERED", /enregistré/);
+  const png = Buffer.from(corps.bulletin.signature.dataUrl.split(",")[1], "base64");
+  const w = png.readUInt32BE(16), h = png.readUInt32BE(20);
+  assert.equal(w, 4096);
+  assert.ok(h > 0 && h <= 4096 && w * h <= 8000000 && png.length <= 512 * 1024);
+  inscription(b);
 });
 
-test("limite observée — texte de 513 caractères préparé puis refusé sans effet", async t => {
-  const b = await banc(t, { inerte: true, court: true });
-  await b.page.fill("#nom_naissance", "Z".repeat(513));
-  await préparer(b.page);
-  const { corps } = await b.transmettre("register");
-  assert.equal(corps.bulletin.nom_naissance.length, 513);
+async function sansDemande(b) {
+  assert.ok(await b.page.isHidden("#autorisation"));
+  assert.equal(await b.page.inputValue("#codeAdmin"), "");
+  assert.equal(await b.page.evaluate(() => sessionStorage.length), 0);
+  assert.equal(b.essais.length, 0);
   assert.equal(b.sim.reads.length, 0);
   assert.equal(b.sim.effects.length, 0);
-  assert.match(await b.page.textContent("#status"), /peut-être/);
+}
+
+test("A3 — 513 unités refusées sans troncature, correction Unicode à 512 acceptée", async t => {
+  const b = await banc(t);
+  const limite = "É&+🚲" + "Z".repeat(507);
+  const champ = b.page.locator("#nom_naissance");
+  await champ.fill(limite + "X");
+  await préparer(b.page, "premiere", false, false);
+  assert.equal(await champ.inputValue(), limite + "X");
+  assert.match(await champ.evaluate(c => c.validationMessage), /512/);
+  await sansDemande(b);
+  await champ.fill(limite);
+  await b.page.click("#submitBtn");
+  const { corps } = await b.transmettre("register");
+  await b.vérifier("REGISTERED", /enregistré/);
+  assert.equal(corps.bulletin.nom_naissance, limite);
+  assert.equal(inscription(b).nom_naissance, limite);
+});
+
+test("A2 — export trop volumineux bloqué avant UUID, tracé conservé et nouvel essai", async t => {
+  const b = await banc(t);
+  await b.page.evaluate(() => {
+    document.querySelector("#signaturePad").toDataURL = () =>
+      "data:image/png;base64," + btoa("x".repeat(512 * 1024 + 1));
+  });
+  await préparer(b.page, "premiere", true, false);
+  assert.ok(await b.page.isVisible("#erreurSignature"));
+  await sansDemande(b);
+  await b.page.evaluate(() => { delete document.querySelector("#signaturePad").toDataURL; });
+  await b.page.click("#submitBtn");
+  await b.transmettre("register");
+  await b.vérifier("REGISTERED", /enregistré/);
+  assert.equal(inscription(b).signature.mime, "image/png");
 });
 
 test("seconde notification incertaine, première conservée, aucun renvoi", async t => {

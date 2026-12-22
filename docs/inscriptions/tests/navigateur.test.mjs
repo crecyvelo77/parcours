@@ -477,3 +477,28 @@ test("reprise incertaine avec ticket renouvelé, même code et nouvelle fenêtre
   assert.ok(await page.evaluate(id => !localStorage.length && sessionStorage.length === 1 &&
     sessionStorage.getItem(sessionStorage.key(0)) === id, code.requestId));
 });
+
+test("A3 — champs texte, téléphone et courriel refusés localement puis corrigés", async t => {
+  const { page, envois } = await ouvrir(t, "?annee=2027");
+  await page.waitForSelector("#adhesionForm");
+  for (const nom of ["nom", "prenom", "nom_naissance", "commune_naissance", "departement_naissance",
+    "adresse", "cp", "ville", "telephone", "pays_naissance_detail"]) {
+    if (nom === "pays_naissance_detail") await page.selectOption("#pays_naissance", "Etranger");
+    const champ = page.locator("#" + nom);
+    const limite = "É".repeat(512);
+    await champ.fill(limite + "A");
+    await champ.blur();
+    assert.equal(await champ.inputValue(), limite + "A");
+    assert.match(await champ.evaluate(c => c.validationMessage), /512/);
+    await champ.fill(limite);
+    assert.ok(await champ.evaluate(c => c.checkValidity()));
+  }
+  await page.fill("#ville", "Ville\u0085Test");
+  assert.ok(await page.locator("#ville").evaluate(c => c.validity.customError));
+  await page.fill("#email", "test@local");
+  assert.ok(await page.locator("#email").evaluate(c => c.validity.customError));
+  await page.fill("#email", "test+valide@example.invalid");
+  assert.ok(await page.locator("#email").evaluate(c => c.checkValidity()));
+  assert.equal(await page.inputValue("#codeAdmin"), "");
+  assert.equal(envois.length, 0);
+});

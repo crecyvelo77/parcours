@@ -29,8 +29,8 @@ export function validerTarifs(grille, année) {
           ligne.prix.length !== 3 || !ligne.prix.some(objet)) invalide();
       for (const prix of ligne.prix) {
         if (prix === null) continue;
-        if (!objet(prix) || !texte(prix.code) || !/^[A-Z0-9_]+$/.test(prix.code) ||
-            prix.code === GRATUIT || tarifs.has(prix.code) || !texte(prix.libelle) ||
+        if (!objet(prix) || !texte(prix.code) || !chaîne(prix.code) || !/^[A-Z0-9_]+$/.test(prix.code) ||
+            prix.code === GRATUIT || tarifs.has(prix.code) || !texte(prix.libelle) || !chaîne(prix.libelle) ||
             !Number.isFinite(prix.montant) || prix.montant <= 0 ||
             !Number.isSafeInteger(Math.round(prix.montant * 100)) ||
             Math.round(prix.montant * 100) / 100 !== prix.montant) invalide();
@@ -51,7 +51,9 @@ function exact(obj, clés) {
     Object.keys(obj).length === clés.length && clés.every(k => Object.hasOwn(obj, k));
 }
 
-function chaîne(s) {
+export const COURRIEL = /^[^\s,;@<>]+@[^\s,;@<>]+\.[^\s,;@<>]+$/;
+
+export function chaîne(s) {
   return typeof s === "string" && s.length <= 512 && (s === "" || s.trim()) &&
     !/[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/u.test(s);
 }
@@ -62,7 +64,7 @@ export function renouvellement(fields) {
   const noms = [...IDENTITE, ...CONTACT, "vae"];
   if (!exact(fields, [...noms, "pratique", ...(gratuit ? ["reglement", "cotisation"] : [])]) ||
       !noms.every(k => chaîne(fields[k])) ||
-      !/^[^\s,;@<>]+@[^\s,;@<>]+\.[^\s,;@<>]+$/.test(fields.email) || fields.type_adhesion !== "renouvellement" ||
+      !COURRIEL.test(fields.email) || fields.type_adhesion !== "renouvellement" ||
       !["Monsieur", "Madame"].includes(fields.civilite) ||
       !IDENTITE.every(k => texte(fields[k])) || !/^\d{6}$/.test(fields.licence) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(fields.date_naissance) ||
