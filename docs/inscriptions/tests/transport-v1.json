@@ -1,0 +1,98 @@
+[
+  {
+    "body": {
+      "year": "2027",
+      "v": 1,
+      "requestId": "00000000-0000-4000-8000-000000000091",
+      "action": "register",
+      "bulletin": {
+        "type_adhesion": "premiere",
+        "civilite": "Madame",
+        "nom": "Fictif",
+        "prenom": "Zoë",
+        "nom_naissance": "",
+        "date_naissance": "1990-01-01",
+        "commune_naissance": "",
+        "departement_naissance": "",
+        "pays_naissance": "France",
+        "pays_naissance_detail": "",
+        "licence": "",
+        "adresse": "Rue de test",
+        "cp": "00000",
+        "ville": "Fictive",
+        "telephone": "0000000000",
+        "email": "test@example.invalid",
+        "pratique": [
+          "VTT",
+          "Route"
+        ],
+        "vae": "Non",
+        "cotisation": {
+          "code": "IND_ADU_MINI",
+          "libelle": "Exemple non fiable",
+          "montant": 98
+        },
+        "reglement": "Virement",
+        "sante_ack": true,
+        "signature": null,
+        "client_timestamp": "2027-01-02T10:00:00.000Z"
+      }
+    },
+    "canonical": "{\"action\":\"register\",\"bulletin\":{\"adresse\":\"Rue de test\",\"civilite\":\"Madame\",\"client_timestamp\":\"2027-01-02T10:00:00.000Z\",\"commune_naissance\":\"\",\"cotisation\":{\"code\":\"IND_ADU_MINI\",\"libelle\":\"Exemple non fiable\",\"montant\":98},\"cp\":\"00000\",\"date_naissance\":\"1990-01-01\",\"departement_naissance\":\"\",\"email\":\"test@example.invalid\",\"licence\":\"\",\"nom\":\"Fictif\",\"nom_naissance\":\"\",\"pays_naissance\":\"France\",\"pays_naissance_detail\":\"\",\"pratique\":[\"VTT\",\"Route\"],\"prenom\":\"Zoë\",\"reglement\":\"Virement\",\"sante_ack\":true,\"signature\":null,\"telephone\":\"0000000000\",\"type_adhesion\":\"premiere\",\"vae\":\"Non\",\"ville\":\"Fictive\"},\"requestId\":\"00000000-0000-4000-8000-000000000091\",\"v\":1,\"year\":\"2027\"}",
+    "digest": "NvBno1Tio-Ge6EZK32VdTkEiutx_s9beqU3SwNU8Iec"
+  },
+  {
+    "body": {
+      "year": "2027",
+      "v": 1,
+      "requestId": "00000000-0000-4000-8000-000000000092",
+      "action": "prefill",
+      "token": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+    },
+    "canonical": "{\"action\":\"prefill\",\"requestId\":\"00000000-0000-4000-8000-000000000092\",\"token\":\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\",\"v\":1,\"year\":\"2027\"}",
+    "digest": "W7jOC-quGoPXhq8S7MlMfyeDNipE4WUmZzAMkol1hpI"
+  },
+  {
+    "body": {
+      "year": "2027",
+      "v": 1,
+      "requestId": "00000000-0000-4000-8000-000000000093",
+      "action": "registerLinked",
+      "bulletin": {
+        "type_adhesion": "renouvellement",
+        "civilite": "Madame",
+        "nom": "Fictif",
+        "prenom": "Zoë",
+        "nom_naissance": "",
+        "date_naissance": "1990-01-01",
+        "commune_naissance": "",
+        "departement_naissance": "",
+        "pays_naissance": "France",
+        "pays_naissance_detail": "",
+        "licence": "000123",
+        "adresse": "Rue de test",
+        "cp": "00000",
+        "ville": "Fictive",
+        "telephone": "0000000000",
+        "email": "test@example.invalid",
+        "pratique": [
+          "VTT",
+          "Route"
+        ],
+        "vae": "Non",
+        "cotisation": {
+          "code": "IND_ADU_MINI",
+          "libelle": "Exemple non fiable",
+          "montant": 98
+        },
+        "reglement": "Virement",
+        "sante_ack": true,
+        "signature": null,
+        "client_timestamp": "2027-01-02T10:00:00.000Z"
+      },
+      "token": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+    },
+    "canonical": "{\"action\":\"registerLinked\",\"bulletin\":{\"adresse\":\"Rue de test\",\"civilite\":\"Madame\",\"client_timestamp\":\"2027-01-02T10:00:00.000Z\",\"commune_naissance\":\"\",\"cotisation\":{\"code\":\"IND_ADU_MINI\",\"libelle\":\"Exemple non fiable\",\"montant\":98},\"cp\":\"00000\",\"date_naissance\":\"1990-01-01\",\"departement_naissance\":\"\",\"email\":\"test@example.invalid\",\"licence\":\"000123\",\"nom\":\"Fictif\",\"nom_naissance\":\"\",\"pays_naissance\":\"France\",\"pays_naissance_detail\":\"\",\"pratique\":[\"VTT\",\"Route\"],\"prenom\":\"Zoë\",\"reglement\":\"Virement\",\"sante_ack\":true,\"signature\":null,\"telephone\":\"0000000000\",\"type_adhesion\":\"renouvellement\",\"vae\":\"Non\",\"ville\":\"Fictive\"},\"requestId\":\"00000000-0000-4000-8000-000000000093\",\"token\":\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\",\"v\":1,\"year\":\"2027\"}",
+    "digest": "givAsOGsAm5XZLI1XfhUhXM6OLelRutkWZeoKwXNMLQ"
+  }
+]

@@ -8,7 +8,9 @@ import { UUID } from "../assets/js/contrat.js";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const site = "https://127.0.0.1:8431";
-const serveur = "https://127.0.0.1:8432";
+const serveur = "https://fictif-script.googleusercontent.com";
+const destination = "https://script.google.com/macros/s/TEST_LOCAL/exec";
+const relais = "https://relais.invalid/";
 const racine = site + "/club/inscriptions/";
 const secretFictif = "Z".repeat(43);
 const lien = "?annee=2027#token=" + secretFictif;
@@ -17,7 +19,7 @@ const identité = {
   type_adhesion: "renouvellement", civilite: "Madame", nom: "Exemple", prenom: "Test",
   date_naissance: "1990-01-02", licence: "000123", adresse: "Test", cp: "00000",
   ville: "Fictive", telephone: "0000000000", email: "test@example.invalid",
-  pratique: ["Route", "Gravel"], vae: "Oui", sante_ack: true, photo: {}, signature: {}
+  pratique: ["Route", "Gravel"], vae: "Oui"
 };
 const succès = {
   ok: true, status: "REGISTERED", adhesionNumber: "CV77-2027-0003", replayed: true,
@@ -34,6 +36,24 @@ before(async () => {
 });
 after(async () => { await navigateur?.close(); });
 
+async function autoriser(page) {
+  await page.waitForSelector("#ticket");
+  const code = JSON.parse(await page.inputValue("#codeAdmin"));
+  assert.deepEqual(Object.keys(code).sort(), ["action", "digest", "requestId", "v", "year"]);
+  assert.equal(code.v, 1);
+  assert.match(code.digest, /^[A-Za-z0-9_-]{43}$/);
+  await page.evaluate(() => {
+    const t = Math.floor(Date.now() / 1000);
+    const mac = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+      .replaceAll("+", "-").replaceAll("/", "_").slice(0, 43);
+    document.querySelector("#ticket").value = ["v1", t, t + 600, mac].join(".");
+  });
+  await page.click("#transmettre");
+  assert.equal(await page.inputValue("#ticket"), "");
+  assert.equal(await page.inputValue("#codeAdmin"), "");
+  return code;
+}
+
 async function ouvrir(t, url, options = {}) {
   const contexte = await navigateur.newContext({ offline: true, serviceWorkers: "block" });
   t.after(() => contexte.close());
@@ -44,19 +64,22 @@ async function ouvrir(t, url, options = {}) {
   const lectures = [];
   page.on("pageerror", () => erreurs.push("Erreur JavaScript"));
   page.on("console", m => {
-    if (m.text().includes(secretFictif)) erreurs.push("Secret journalisé");
+    if (m.text().includes(secretFictif) || /v1\.\d+\.\d+\./.test(m.text())) erreurs.push("Secret journalisé");
   });
 
+  let script;
   await contexte.route("**/*", async route => {
     const req = route.request();
     const u = new URL(req.url());
-    if (req.url().includes(secretFictif)) erreurs.push("Secret transmis par URL");
-    if (u.origin === serveur && u.pathname === "/simulation" && req.method() === "POST") {
+    if (req.url().includes(secretFictif) || /v1\.\d+\.\d+\./.test(req.url())) erreurs.push("Secret transmis par URL");
+    if (req.url() === destination && req.method() === "POST") {
       const données = new URLSearchParams(req.postData());
       if (données.size !== 1 || !données.has("payload")) erreurs.push("POST inattendu");
       const json = données.get("payload");
       const demande = JSON.parse(json);
-      envois.push(json);
+      if (!demande.ticket || demande.v !== 1) erreurs.push("Autorisation absente");
+      delete demande.ticket;
+      envois.push(JSON.stringify(demande));
       const consultation = demande.action === "prefill";
       const résultat = consultation
         ? options.consultation ?? { ok: true, status: "PREFILL_READY", fields: identité }
@@ -66,7 +89,15 @@ async function ouvrir(t, url, options = {}) {
         requestId: demande.requestId, year: demande.year, annee: demande.year, ...résultat
       };
       const contenu = JSON.stringify(message).replaceAll("<", "\\u003c");
-      const script = résultat.silence ? "" : "parent.postMessage(" + contenu + ", '" + site + "')";
+      script = résultat.silence ? "" : "top.postMessage(" + contenu + ", '" + site + "')";
+      return route.fulfill({ contentType: "text/html", body: '<iframe src="' + relais + '"></iframe>' });
+    }
+    if (req.url() === relais) {
+      const cible = options.voisine ? "https://autre.googleusercontent.com" : serveur;
+      const vide = options.sœur ? "<iframe></iframe>" : "";
+      return route.fulfill({ contentType: "text/html", body: vide + '<iframe src="' + cible + '/"></iframe>' });
+    }
+    if ([serveur, "https://autre.googleusercontent.com"].includes(u.origin)) {
       return route.fulfill({ contentType: "text/html", body: "<script>" + script + "</script>" });
     }
     const nom = u.pathname.slice(new URL(racine).pathname.length);
@@ -89,9 +120,9 @@ async function ouvrir(t, url, options = {}) {
       body = body.toString()
         .replace("actif: false", "actif: true")
         .replace("origineFormulaire: null", "origineFormulaire: '" + site + "'")
-        .replace("destination: null", "destination: '" + serveur + "/simulation'")
+        .replace("destination: null", "destination: '" + (options.destination ?? destination) + "'")
         .replace("origineRéponse: null", "origineRéponse: '" + serveur + "'")
-        .replace("cheminFenêtre: null", "cheminFenêtre: []");
+        .replace("cheminFenêtre: null", "cheminFenêtre: [0,0]");
       if (options.court) body = body.replace("45000", "500");
     }
     if (nom === "assets/js/adhesion.js" && options.court) {
@@ -105,6 +136,11 @@ async function ouvrir(t, url, options = {}) {
   await page.goto(racine + "adhesion.html" + url);
   await page.waitForFunction(() => !document.getElementById("status").textContent.startsWith("Vérification"));
   assert.ok(!page.url().includes("#") && !page.url().includes(secretFictif));
+  if (url === lien && !options.manuel && await page.isVisible("#autorisation")) {
+    assert.equal(envois.length, 0);
+    await autoriser(page);
+    await page.waitForFunction(() => !document.querySelector("#status").textContent.startsWith("Transmission"));
+  }
   return { page, envois, lectures };
 }
 
@@ -146,11 +182,13 @@ test("campagne future, première adhésion sans jeton, validation volontaire et 
   assert.ok(pdf.length > 5000);
   assert.ok(/\/MediaBox\s*\[0 0 59[45]\.?\d* 84[12]\.?\d*\]/.test(pdf.toString("latin1")));
   await page.click("#submitBtn");
+  await autoriser(page);
   await page.waitForSelector("#confirmation");
   const bulletin = JSON.parse(envois[0]);
   assert.equal(bulletin.year, "2032");
-  assert.equal(bulletin.cotisation.montant, 100);
-  assert.ok(!("token" in bulletin || "action" in bulletin));
+  assert.equal(bulletin.bulletin.cotisation.montant, 100);
+  assert.equal(bulletin.action, "register");
+  assert.ok(!("token" in bulletin));
   assert.match(await page.textContent("#notifications"), /non commencé/);
 });
 
@@ -172,17 +210,20 @@ test("jeton, identité verrouillée, contact corrigeable, gratuité validée, do
     bouton.click();
     bouton.click();
   });
+  await autoriser(page);
   await page.waitForSelector("#confirmation");
   assert.equal(envois.length, 2);
   const [consultation, bulletin] = envois.map(v => JSON.parse(v));
-  assert.deepEqual(Object.keys(consultation).sort(), ["action", "requestId", "token", "year"]);
+  assert.deepEqual(Object.keys(consultation).sort(), ["action", "requestId", "token", "v", "year"]);
   assert.ok(consultation.token === secretFictif && bulletin.token === secretFictif);
   assert.ok(UUID.test(consultation.requestId) && UUID.test(bulletin.requestId));
   assert.notEqual(consultation.requestId, bulletin.requestId);
-  assert.ok(!("action" in bulletin || "photo" in bulletin));
-  assert.equal(bulletin.signature, null);
-  assert.equal(bulletin.email, "corrige@example.invalid");
-  assert.equal(bulletin.cotisation.montant, 0);
+  assert.equal(bulletin.action, "registerLinked");
+  assert.equal(consultation.action, "prefill");
+  assert.ok(!("photo" in bulletin.bulletin));
+  assert.equal(bulletin.bulletin.signature, null);
+  assert.equal(bulletin.bulletin.email, "corrige@example.invalid");
+  assert.equal(bulletin.bulletin.cotisation.montant, 0);
   assert.match(await page.textContent("#confirmation"), /CV77-2027-0003/);
   assert.match(await page.textContent("#notifications"), /accepté.*\n.*à vérifier/);
   assert.ok(await page.evaluate(() => localStorage.length === 0 && sessionStorage.length === 1));
@@ -246,24 +287,27 @@ test("signature conservée au redimensionnement, effacée au reset, photo bloqua
   await page.waitForSelector("#photo");
   assert.deepEqual(await page.locator("#photo").evaluate(img => [img.naturalWidth, img.naturalHeight]), [413, 531]);
   await page.click("#submitBtn");
+  await autoriser(page);
   await page.waitForSelector("#confirmation");
   const bulletin = JSON.parse(envois[1]);
-  assert.equal(bulletin.photo.mime, "image/jpeg");
-  assert.equal(bulletin.signature, null);
+  assert.equal(bulletin.bulletin.photo.mime, "image/jpeg");
+  assert.equal(bulletin.bulletin.signature, null);
 });
 
 test("silence après POST, reprise identique sans préremplissage, refus et blocage après rechargement", async t => {
   const { page, envois } = await ouvrir(t, lien, {
     court: true,
-    réponse: n => n === 2 ? { silence: true } : { ok: false, status: "REJECTED", message: "<b>Refus</b>" }
+    réponse: n => n === 2 ? { silence: true } : { ok: false, status: "REJECTED" }
   });
   await payer(page);
   await page.click("#submitBtn");
+  await autoriser(page);
   await page.waitForSelector("#retry");
   assert.ok(await page.isHidden("#confirmation"));
   assert.equal(envois.length, 2);
   await page.click("#retry");
-  await page.waitForFunction(() => document.getElementById("status").textContent.includes("Refus"));
+  await autoriser(page);
+  await page.waitForFunction(() => document.getElementById("status").textContent.includes("refusée"));
   assert.ok(envois.length === 3 && envois[1] === envois[2]);
   assert.equal(await page.locator("#status b").count(), 0);
   assert.match(await page.textContent("#status"), /précédente/);
@@ -300,21 +344,24 @@ test("renouvellement manuel, licence requise, signature PNG, BUSY puis REGISTERE
   await page.mouse.move(r.x + 120, r.y + 70, { steps: 6 });
   await page.mouse.up();
   await page.click("#submitBtn");
+  await autoriser(page);
   await page.waitForSelector("#retry");
   assert.ok(await page.isHidden("#confirmation"));
   await page.click("#retry");
+  await autoriser(page);
   await page.waitForSelector("#confirmation");
   assert.ok(envois.length === 2 && envois[0] === envois[1]);
   const bulletin = JSON.parse(envois[1]);
   assert.ok(!("token" in bulletin));
-  assert.ok(bulletin.signature.dataUrl.startsWith("data:image/png;base64,"));
-  assert.deepEqual(bulletin.pratique, ["Route", "Gravel"]);
+  assert.ok(bulletin.bulletin.signature.dataUrl.startsWith("data:image/png;base64,"));
+  assert.deepEqual(bulletin.bulletin.pratique, ["Route", "Gravel"]);
 });
 
 test("iframe chargée et messages non corrélés ne confirment rien", async t => {
   const { page, envois } = await ouvrir(t, lien, { réponse: () => ({ silence: true }) });
   await payer(page);
   await page.click("#submitBtn");
+  await autoriser(page);
   await page.waitForSelector("iframe", { state: "attached" });
   await page.waitForFunction(() => window.frames.length === 1);
   const id = (await page.textContent("#reference")).split(" / ")[1];
@@ -328,7 +375,7 @@ test("iframe chargée et messages non corrélés ne confirment rien", async t =>
       [origine, source, { ...message, ok: false }],
       [origine, source, { ...message, adhesionNumber: "CV77-2032-0003" }]
     ]) window.dispatchEvent(new MessageEvent("message", { origin, source: émetteur, data }));
-  }, { origine: serveur, message: { ...succès, type: "CV77_ADHESION_RESULT", year: "2027", requestId: id } });
+  }, { origine: serveur, message: { ...succès, type: "CV77_ADHESION_RESULT", year: "2027", annee: "2027", requestId: id } });
   assert.ok(await page.isHidden("#confirmation"));
   assert.equal(await page.locator("iframe").count(), 1);
   assert.equal(envois.length, 2);
@@ -339,6 +386,7 @@ test("lien révoqué à l'inscription, conflit et contrôle manuel interdisent t
     const { page, envois } = await ouvrir(t, lien, { réponse: () => ({ status, ok: false }) });
     await payer(page);
     await page.click("#submitBtn");
+    await autoriser(page);
     await page.waitForFunction(() => document.getElementById("status").textContent.includes("club"));
     assert.ok(await page.isHidden("#confirmation"));
     assert.ok(await page.isHidden("#retry"));
@@ -346,4 +394,86 @@ test("lien révoqué à l'inscription, conflit et contrôle manuel interdisent t
     assert.equal(await page.locator("#adhesionForm").count(), 0);
     assert.equal(envois.length, 2);
   }
+});
+
+test("ticket expiré, renouvellement volontaire et annulation avant envoi", async t => {
+  const { page, envois } = await ouvrir(t, lien, { manuel: true });
+  const code = await page.inputValue("#codeAdmin");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async texte => { window.copie = texte; } }
+  }));
+  await page.click("#copier");
+  assert.equal(await page.evaluate(() => window.copie), code);
+  assert.ok(!code.includes(secretFictif));
+  await page.fill("#ticket", ["v1", 1, 601, "A".repeat(43)].join("."));
+  await page.click("#transmettre");
+  assert.match(await page.textContent("#aideTicket"), /expiré/);
+  assert.equal(await page.inputValue("#codeAdmin"), code);
+  assert.equal(envois.length, 0);
+  await autoriser(page);
+  await payer(page);
+  await page.click("#submitBtn");
+  await page.waitForSelector("#ticket");
+  await page.fill("#ticket", "privé");
+  await page.click("#annuler");
+  assert.equal(await page.inputValue("#ticket"), "");
+  assert.equal(await page.inputValue("#codeAdmin"), "");
+  assert.ok(await page.evaluate(() => !sessionStorage.length && !localStorage.length));
+  assert.equal(envois.length, 1);
+});
+
+test("origine voisine, fenêtre sœur et champ parasite ignorés jusqu’au délai", async t => {
+  for (const cas of [{ voisine: true }, { sœur: true },
+    { consultation: { ok: true, status: "PREFILL_READY", fields: { ...identité, signature: null } } }]) {
+    const { page } = await ouvrir(t, lien, { court: true, ...cas });
+    assert.ok(await page.isHidden("#adhesionForm"));
+    assert.match(await page.textContent("#status"), /indisponible/);
+    assert.equal(await page.locator("iframe").count(), 0);
+  }
+});
+
+test("destination non qualifiée refusée avant le POST", async t => {
+  for (const cible of [destination + "?x", destination.replace("/exec", "/dev"), "https://site.invalid/exec"]) {
+    const { page, envois } = await ouvrir(t, lien, { destination: cible });
+    assert.match(await page.textContent("#status"), /verrouillée/);
+    assert.equal(envois.length, 0);
+  }
+});
+
+test("reprise incertaine avec ticket renouvelé, même code et nouvelle fenêtre", async t => {
+  const { page, envois } = await ouvrir(t, lien, {
+    court: true, réponse: n => n === 2 ? { silence: true } : succès
+  });
+  await payer(page);
+  await page.click("#submitBtn");
+  await page.evaluate(() => {
+    const soumettre = HTMLFormElement.prototype.submit;
+    window.cibles = [];
+    HTMLFormElement.prototype.submit = function () {
+      window.cibles.push(this.target);
+      soumettre.call(this);
+    };
+  });
+  const code = await autoriser(page);
+  await page.waitForFunction(() => {
+    if (!window.length || !window.frames[0].length || !window.frames[0].frames[0].length) return false;
+    window.ancienne = window.frames[0].frames[0].frames[0];
+    return true;
+  });
+  await page.waitForSelector("#retry");
+  assert.equal(await page.locator("iframe").count(), 0);
+  await page.click("#retry");
+  await page.waitForSelector("#ticket");
+  await page.evaluate(({ origin, data }) => {
+    window.dispatchEvent(new MessageEvent("message", { origin, source: window.ancienne, data }));
+  }, { origin: serveur, data: { ...succès, type: "CV77_ADHESION_RESULT", year: code.year,
+    annee: code.year, requestId: code.requestId } });
+  assert.ok(await page.isHidden("#confirmation"));
+  assert.equal(envois.length, 2);
+  assert.deepEqual(await autoriser(page), code);
+  await page.waitForSelector("#confirmation");
+  assert.equal(await page.evaluate(() => new Set(window.cibles).size), 2);
+  assert.ok(envois[1] === envois[2]);
+  assert.ok(await page.evaluate(id => !localStorage.length && sessionStorage.length === 1 &&
+    sessionStorage.getItem(sessionStorage.key(0)) === id, code.requestId));
 });

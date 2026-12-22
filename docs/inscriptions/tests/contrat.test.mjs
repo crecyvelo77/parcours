@@ -5,19 +5,20 @@ import {
   campagne, validerTarifs, renouvellement, messageValide, réponseValide, GRATUIT, UUID
 } from "../assets/js/contrat.js";
 import { cadrage } from "../assets/js/pieces.js";
-import { préparer, référence } from "../assets/js/demande.js";
+import { préparer, référence, canonique, codeAdministratif, ticketPlausible } from "../assets/js/demande.js";
 
 const lire = async nom => JSON.parse(await readFile(new URL("../data/" + nom, import.meta.url), "utf8"));
 const tarifs = await lire("tarifs-2027.json");
 const year = "2027";
 const requestId = crypto.randomUUID();
-const attente = { year, requestId };
+const attente = { year, requestId, action: "register" };
 const succès = {
-  ...attente, annee: year, type: "CV77_ADHESION_RESULT", ok: true, status: "REGISTERED",
+  year, requestId, annee: year, type: "CV77_ADHESION_RESULT", ok: true, status: "REGISTERED",
   adhesionNumber: "CV77-2027-0001", replayed: false, emails: { member: "SENT", club: "UNKNOWN" }
 };
 const identité = {
   type_adhesion: "renouvellement", civilite: "Madame", nom: "Fictif", prenom: "Exemple",
+  adresse: "", cp: "", ville: "", telephone: "", email: "test@example.invalid",
   licence: "000012", date_naissance: "1990-01-01", pratique: ["Route", "Gravel"], vae: "Non"
 };
 
@@ -58,7 +59,10 @@ test("grilles incohérentes, codes dupliqués, gratuité et montants invalides r
 });
 
 test("liste blanche du préremplissage, identité et gratuité strictes", () => {
-  const champs = renouvellement({ ...identité, sante_ack: true, photo: {}, signature: {}, photo_url: "x" });
+  const champs = renouvellement(identité);
+  for (const k of ["sante_ack", "photo", "signature", "photo_url"]) {
+    assert.throws(() => renouvellement({ ...identité, [k]: true }));
+  }
   for (const k of ["sante_ack", "photo", "signature", "photo_url", "reglement"]) assert.ok(!(k in champs));
   const reglement = "Licence fin de saison (gratuit)";
   const cotisation = { code: GRATUIT, montant: 0 };
@@ -86,7 +90,7 @@ test("postMessage exige fenêtre, origine exacte, action, identifiant, année et
     { emails: { member: "SENT", club: "DELIVERED" } }, { message: {} }
   ]) assert.ok(!réponseValide({ ...succès, ...changement }, attente));
   const consultation = { ...attente, action: "prefill" };
-  const prêt = { ...attente, type: "CV77_PREFILL_RESULT", ok: true, status: "PREFILL_READY", fields: identité };
+  const prêt = { year, requestId, annee: year, type: "CV77_PREFILL_RESULT", ok: true, status: "PREFILL_READY", fields: identité };
   assert.ok(réponseValide(prêt, consultation));
   assert.ok(!réponseValide(prêt, attente));
   assert.ok(!réponseValide(succès, consultation));
@@ -135,8 +139,8 @@ test("double clic, délai dépassé, reprise octet pour octet, confirmation rejo
 test("statuts terminaux bloqués et tentatives manuelles plafonnées", async () => {
   for (const status of ["REJECTED", "REQUEST_CONFLICT", "REVIEW_REQUIRED", "INVALID_TOKEN", "BUSY", "UNAVAILABLE"]) {
     stockage();
-    const demande = préparer({ year }, json => ({
-      type: succès.type, year, requestId: JSON.parse(json).requestId, ok: false, status
+    const demande = préparer({ year, token: "A".repeat(43) }, json => ({
+      type: succès.type, year, annee: year, requestId: JSON.parse(json).requestId, ok: false, status
     }));
     const max = ["BUSY", "UNAVAILABLE"].includes(status) ? 3 : 1;
     for (let i = 1; i <= max; i++) {
@@ -145,5 +149,59 @@ test("statuts terminaux bloqués et tentatives manuelles plafonnées", async () 
       assert.equal(état.reprise, i < max);
     }
     assert.equal(await demande.transmettre(), undefined);
+  }
+});
+
+const vecteurs = JSON.parse(await readFile(new URL("./transport-v1.json", import.meta.url), "utf8"));
+for (const { body, canonical, digest } of vecteurs) {
+  test("vecteur 10C " + body.action, async () => {
+    assert.equal(canonique(body), canonical);
+    const { v, year, requestId, action } = body;
+    assert.equal(await codeAdministratif(body), JSON.stringify({ v, year, action, requestId, digest }));
+  });
+}
+
+test("ticket DEV limité à dix minutes et encodage canonique", () => {
+  const format = (début, fin) => ["v1", début, fin, "A".repeat(43)].join(".");
+  assert.ok(ticketPlausible(format(10, 610), 10));
+  assert.ok(ticketPlausible(format(10, 610), 609));
+  for (const t of ["", format(11, 611), format(10, 611), format(10, 610).slice(0, -1) + "B"]) {
+    assert.ok(!ticketPlausible(t, 10));
+  }
+  assert.ok(!ticketPlausible(format(10, 610), 610));
+});
+
+test("statuts par action et liste exacte des clés", () => {
+  for (const action of ["register", "registerLinked", "prefill"]) {
+    const type = action === "prefill" ? "CV77_PREFILL_RESULT" : succès.type;
+    for (const status of ["REJECTED", "BUSY", "UNAVAILABLE", "INVALID_TOKEN", "REVIEW_REQUIRED", "REQUEST_CONFLICT"]) {
+      const r = { type, year, annee: year, requestId, status, ok: false };
+      const permis = status === "INVALID_TOKEN" ? action !== "register" :
+        !["REVIEW_REQUIRED", "REQUEST_CONFLICT"].includes(status) || action !== "prefill";
+      assert.equal(réponseValide(r, { ...attente, action }), permis);
+      assert.ok(!réponseValide({ ...r, message: "x" }, { ...attente, action }));
+    }
+  }
+  for (const k of Object.keys(succès)) {
+    const partiel = { ...succès };
+    delete partiel[k];
+    assert.ok(!réponseValide(partiel, attente));
+  }
+  for (const ajout of [{ adhesionNumber: "CV77-2027-0000" }, { fields: {} }, { ticket: "" },
+    { emails: { ...succès.emails, copie: "SENT" } }, { type: "CV77_IFRAME_DIAGNOSTIC" }]) {
+    assert.ok(!réponseValide({ ...succès, ...ajout }, attente));
+  }
+});
+
+test("préremplissage incomplet, ambigu ou confidentiel refusé", () => {
+  for (const ajout of [{ pratique: ["Route", "Route"] }, { telephone: null }, { email: "" },
+    { ville: "https://exemple.invalid" }, { adresse: "A".repeat(43) },
+    { reglement: "Licence fin de saison (gratuit)", cotisation: { code: GRATUIT, montant: 0, libelle: "" } }]) {
+    assert.throws(() => renouvellement({ ...identité, ...ajout }));
+  }
+  for (const k of Object.keys(identité)) {
+    const champs = { ...identité };
+    delete champs[k];
+    assert.throws(() => renouvellement(champs));
   }
 });
