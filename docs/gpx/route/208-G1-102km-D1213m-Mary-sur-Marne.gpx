@@ -1,14 +1,14 @@
 ﻿<?xml version="1.0" encoding="UTF-8"?>
 <gpx creator="Garmin Connect" version="1.1" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/11.xsd" xmlns:ns3="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ns2="http://www.garmin.com/xmlschemas/GpxExtensions/v3">
 	<metadata>
-		<name>208-G1,G2-102 km-D 1328 m-Mary sur Marne</name>
+		<name>208-G1-102 km-D 1328 m-Mary sur Marne</name>
 		<link href="connect.garmin.com">
 			<text>Garmin Connect</text>
 		</link>
 		<time>2019-02-17T08:00:00</time>
 	</metadata>
 	<trk>
-		<name>208-G1,G2-102 km-D 1328 m-Mary sur Marne</name>
+		<name>208-G1-102 km-D 1328 m-Mary sur Marne</name>
 		<trkseg>
 			<trkpt lat="48.85790546424687" lon="2.9069200437515974">
 				<ele>49.0</ele>
